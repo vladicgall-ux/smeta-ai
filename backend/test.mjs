@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync} from "node:fs";
+import worker from "./worker.mjs";
+const sql=new DatabaseSync(":memory:");sql.exec("PRAGMA foreign_keys=ON;"+readFileSync(new URL("./migrations/0001_init.sql",import.meta.url),"utf8"));
+function statement(s,args=[]){return {bind:(...v)=>statement(s,v),first:async()=>sql.prepare(s).get(...args)||null,run:async()=>({meta:{changes:Number(sql.prepare(s).run(...args).changes)}})}}
+const env={DB:{prepare:statement},AUTH_PEPPER:"test-only-credential-that-is-not-production"};
+const url="https://test.invalid";
+const req=async(method,path,data,cookie="",origin=url)=>{const headers={Origin:origin,Cookie:cookie,"CF-Connecting-IP":"192.0.2.1"};let body;if(data instanceof FormData){body=data}else if(data!==undefined){headers["Content-Type"]="application/json";body=JSON.stringify(data)}const res=await worker.fetch(new Request(url+path,{method,headers,body}),env);return {status:res.status,body:await res.json(),cookie:res.headers.get("set-cookie")?.split(";")[0]}};
+let a=await req("POST","/api/auth/register",{email:"a@example.com",password:"long-test-password"});assert.equal(a.status,200);assert.ok(a.cookie);
+let b=await req("POST","/api/auth/register",{email:"b@example.com",password:"long-test-password"});assert.equal(b.status,200);
+assert.notEqual(sql.prepare("SELECT hash FROM users WHERE email='a@example.com'").get().hash,sql.prepare("SELECT hash FROM users WHERE email='b@example.com'").get().hash);
+assert.equal((await req("GET","/api/auth/me",undefined,a.cookie)).body.user.email,"a@example.com");
+assert.equal((await req("POST","/api/auth/login",{email:"a@example.com",password:"wrong-password"})).status,401);
+assert.equal((await req("POST","/api/auth/login",{email:"a@example.com",password:"long-test-password"})).status,200);
+assert.equal((await req("GET","/api/workspace")).status,401);
+assert.equal((await req("PUT","/api/workspace",{workspace:{private:"a"},revision:0},a.cookie)).body.revision,1);
+assert.deepEqual((await req("GET","/api/workspace",undefined,b.cookie)).body,{workspace:null,revision:0});
+assert.equal((await req("PUT","/api/workspace",{workspace:{private:"b"},revision:0},b.cookie)).status,200);
+assert.equal((await req("GET","/api/workspace",undefined,a.cookie)).body.workspace.private,"a");
+assert.equal((await req("PUT","/api/workspace",{workspace:{},revision:0},a.cookie)).status,409);
+assert.equal((await req("PUT","/api/workspace",{workspace:{},revision:1},a.cookie,"https://evil.invalid")).status,403);
+assert.equal((await req("POST","/api/transcribe",new FormData(),a.cookie)).status,503);
+assert.equal((await req("POST","/api/transcribe",new FormData())).status,401);
+assert.equal((await req("PUT","/api/workspace",{workspace:{x:"x".repeat(600000)},revision:1},a.cookie)).status,413);
+assert.equal((await req("POST","/api/auth/logout",{},a.cookie)).status,200);
+assert.equal((await req("GET","/api/auth/me",undefined,a.cookie)).body.user,null);
+console.log("auth, unique hashes, session revoke, isolation, revision conflict, CSRF, size limit and disabled transcription passed");

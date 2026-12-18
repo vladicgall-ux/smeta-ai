@@ -1,0 +1,6 @@
+CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, hash TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
+CREATE INDEX session_expiry ON sessions(expires_at);
+CREATE TABLE workspaces(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0), updated_at INTEGER NOT NULL);
+CREATE TABLE limits(k TEXT NOT NULL, slot INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 1, expires_at INTEGER NOT NULL, PRIMARY KEY(k,slot));
+CREATE INDEX limits_expiry ON limits(expires_at);
