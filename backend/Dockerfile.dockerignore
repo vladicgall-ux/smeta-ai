@@ -1,0 +1,11 @@
+**
+!index.html
+!style.css
+!app.js
+!backend/
+!backend/node-server.mjs
+!backend/worker.mjs
+!backend/stage.mjs
+!backend/backup.mjs
+!backend/migrations/
+!backend/migrations/0001_init.sql

@@ -8,9 +8,9 @@ const b64=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+
 const ub64=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
 const rand=(n=32)=>b64(crypto.getRandomValues(new Uint8Array(n)));
 async function digest(s){return b64(await crypto.subtle.digest("SHA-256",ENC.encode(s)))}
-async function derive(password,salt,pepper=""){
+async function derive(password,salt,pepper="",iterations=100000){
   const k=await crypto.subtle.importKey("raw",ENC.encode(password+"\0"+pepper),"PBKDF2",false,["deriveBits"]);
-  return b64(await crypto.subtle.deriveBits({name:"PBKDF2",salt:ub64(salt),iterations:100000,hash:"SHA-256"},k,256));
+  return b64(await crypto.subtle.deriveBits({name:"PBKDF2",salt:ub64(salt),iterations,hash:"SHA-256"},k,256));
 }
 function equal(a,b){if(typeof a!=="string"||typeof b!=="string")return false;let d=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)d|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return d===0}
 function cookie(token,t=SESSION_SECONDS){return COOKIE+"="+token+"; Path=/; Max-Age="+t+"; Secure; HttpOnly; SameSite=Strict"}
@@ -37,13 +37,13 @@ async function handle(req,env){
     const {email,pw}=creds(await body(req));
     await limited(env,"auth-email:"+await digest(email),6,900);
     if(p.endsWith("/register")){
-      const id=rand(16),salt=rand(16),hash=await derive(pw,salt,env.AUTH_PEPPER||"");
+      const id=rand(16),salt=rand(16),hash=await derive(pw,salt,env.AUTH_PEPPER||"",env.AUTH_ITERATIONS||100000);
       const res=await env.DB.prepare("INSERT INTO users(id,email,salt,hash,created_at) VALUES(?,?,?,?,?) ON CONFLICT(email) DO NOTHING").bind(id,email,salt,hash,now()).run();
       if(res.meta.changes!==1)throw ERR(409,"Эта регистрация невозможна. Попробуйте войти.");
       return makeSession(env,{id,email},req);
     }
     const u=await env.DB.prepare("SELECT id,email,salt,hash FROM users WHERE email=?").bind(email).first();
-    const actual=await derive(pw,u?.salt||"AAAAAAAAAAAAAAAAAAAAAA",env.AUTH_PEPPER||"");
+    const actual=await derive(pw,u?.salt||"AAAAAAAAAAAAAAAAAAAAAA",env.AUTH_PEPPER||"",env.AUTH_ITERATIONS||100000);
     if(!u||!equal(actual,u.hash))throw ERR(401,"Неверный email или пароль.");
     return makeSession(env,{id:u.id,email:u.email},req);
   }

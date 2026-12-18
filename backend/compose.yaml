@@ -1,0 +1,21 @@
+services:
+  smeta:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    environment:
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:?set public HTTPS origin}"
+      AUTH_PEPPER: "${AUTH_PEPPER:?set secret outside git}"
+      ENABLE_EXTERNAL_TRANSCRIBE: "false"
+      TRUSTED_PROXY_IPS: "${TRUSTED_PROXY_IPS:-}"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - smeta_data:/app/data
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+volumes:
+  smeta_data:
