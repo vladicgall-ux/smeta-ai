@@ -24,7 +24,29 @@ function sample(){if(state.rows.some(r=>r.name)&&!confirm('Заменить те
 $('sample').onclick=sample;$('sampleHero').onclick=sample;
 $('new').onclick=()=>{if(confirm('Очистить текущий черновик? Сохраните PDF перед очисткой, если он нужен.')){state=blank();loadFields()}};
 function parseLine(raw){const parts=raw.trim().split(';').map(x=>x.trim());if(parts.length===4&&parts[0]&&parts[2]&&/^[0-9]+(?:[.,][0-9]+)?$/.test(parts[1].replace(/\s/g,''))&&/^[0-9]+(?:[.,][0-9]+)?$/.test(parts[3].replace(/\s/g,'')))return {name:parts[0],qty:num(parts[1],1e6),unit:parts[2],price:num(parts[3])};const m=raw.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(м²|м2|квадратов|квадратных метров|метров|м|шт\.?|штук)\s+(?:по\s+)?(\d+(?:[.,]\d+)?)\s*(?:рублей|рубля|руб|₽)?\.?$/i);return m?{name:m[1],qty:num(m[2],1e6),unit:m[3]==='м2'?'м²':m[3],price:num(m[4])}:null}
-$('parse').onclick=()=>{const lines=$('dictation').value.split(/\n+/).map(x=>x.trim()).filter(Boolean);const good=[],bad=[];lines.forEach(x=>{const row=parseLine(x);row?good.push(row):bad.push(x)});if(good.length)pushRows(good);$('dictation').value=bad.join('\n');$('voiceHint').textContent=good.length?'Добавлено: '+good.length+'. '+(bad.length?'Проверьте оставшиеся строки: '+bad.length:'Проверьте цены и количество.'): 'Не удалось распознать позиции. Формат: работа; количество; единица; цена.'};
+function parseDictatedBlock(raw){
+  const normalized=raw.trim().replace(/(^|[^\d.,])(\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?!\d)/g,(_,prefix,n)=>prefix+n.replace(/[ \u00a0\u202f]/g,''));
+  // Keep structured rows intact and split clear sentence boundaries without touching decimals.
+  const chunks=normalized.includes(';')?[normalized]:normalized.split(/[.!?]+\s+(?=[А-ЯЁA-Z])/u);
+  const rows=chunks.map(x=>{
+    const row=parseLine(x.trim());
+    if(!row||(!normalized.includes(';')&&/\d\s*(?:м²|м2|м³|м3|квадрат[а-яё ]*|метр[а-яё]*|м|шт\.?|штук[аи]?|кг|л)\s*[,:\-]?\s+(?:(?:по|за)\s+)?\d/iu.test(row.name)))return null;
+    return row;
+  });
+  // If a line contains multiple jobs and one is unclear, keep the whole line for correction.
+  return rows.every(Boolean)?rows:null;
+}
+$('parse').onclick=()=>{
+  const input=$('dictation'), good=[], bad=[];
+  const capacity=200-(state.rows.length===1&&!state.rows[0].name&&!num(state.rows[0].price)?0:state.rows.length);
+  for(const raw of input.value.split(/\n+/).map(x=>x.trim()).filter(Boolean)){
+    const rows=parseDictatedBlock(raw);
+    if(rows&&rows.length<=capacity-good.length)good.push(...rows);else bad.push(raw);
+  }
+  if(good.length)pushRows(good);
+  input.value=bad.join('\n');
+  $('voiceHint').textContent=(good.length?'Добавлено: '+good.length+'. ':'')+(bad.length?'Не добавлены строки: '+bad.length+'. Уточните количество и цену; вводите по одной работе на строку. Лимит сметы: 200 позиций.':good.length?'Проверьте цены и количество.':'Введите работы и цены.');
+};
 $('voice').onclick=()=>{const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){$('voiceHint').textContent='Распознавание недоступно в браузере. На iPhone используйте микрофон на клавиатуре.';$('dictation').focus();return}if(!confirm('Разрешить браузеру распознать речь? Аудио может передаваться сервису распознавания браузера.'))return;try{const r=new R();r.lang='ru-RU';r.interimResults=false;r.onresult=e=>{$('dictation').value+=($('dictation').value?'\n':'')+e.results[0][0].transcript;$('voiceHint').textContent='Текст готов. Проверьте числа, укажите цену, нажмите «Добавить из текста».'};r.onerror=()=>{$('voiceHint').textContent='Микрофон недоступен. Используйте диктовку клавиатуры или ручной ввод.'};r.start();$('voiceHint').textContent='Говорите: «Покраска стен 20 м² по 450 рублей».'}catch(e){$('voiceHint').textContent='Распознавание не запустилось. Используйте диктовку клавиатуры.'}};
 $('pdf').onclick=()=>{if(!state.rows.some(r=>r.name.trim()&&num(r.qty)>0)){$('saveStatus').textContent='Добавьте хотя бы одну работу перед экспортом.';return}refresh();window.print()};
 function csvCell(v){let text=String(v??'');if(/^[=+\-@\t\r]/.test(text))text="'"+text;return '"'+text.replace(/"/g,'""')+'"'}
